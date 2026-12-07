@@ -1,5 +1,5 @@
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from . import updater
 from .extract import extract
@@ -24,9 +24,17 @@ def search(q: str = "gaming pc rtx", max_price: float | None = None, sample: boo
              ("Office PC i5 8GB", 80)]
         return [{**analyse({"id": f"s{i}", "title": t, "price": p, "location": "Sample", "image": None, "url": "#"}), "sample": True}
                 for i, (t, p) in enumerate(L)]
+    import httpx
     from .ebay import EbayClient
-    return sorted((analyse(l) for l in EbayClient().search(q, max_price)),
-                  key=lambda x: x["profit"]["profit"], reverse=True)
+    try:
+        return sorted((analyse(l) for l in EbayClient().search(q, max_price)),
+                      key=lambda x: x["profit"]["profit"], reverse=True)
+    except KeyError as e:
+        raise HTTPException(500, f"{e.args[0]} is not set in .env. Add it, then run: docker compose up -d --force-recreate")
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(502, f"eBay returned {e.response.status_code}: {e.response.text[:300]}")
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Couldn't reach eBay: {e}")
 
 @app.post("/api/analyse")
 def analyse_ep(listing: dict, overrides: dict | None = None):

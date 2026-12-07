@@ -1,0 +1,89 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PC Scanner</title><link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0d1117"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="PC Scanner">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<style>
+:root{--bg:#0d1117;--card:#161c26;--line:#262e3b;--tx:#e8edf4;--mut:#8b96a8;--up:#3fb97a;--dn:#ef5b5b;--warn:#e0b341;--r:14px;
+font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx)}
+body{padding:env(safe-area-inset-top) 0 calc(64px + env(safe-area-inset-bottom))}
+main{padding:12px 14px;max-width:720px;margin:0 auto}h1{font-size:26px;margin:8px 0 12px;letter-spacing:-.02em}
+.n{font-variant-numeric:tabular-nums}.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}
+.bar{display:flex;gap:8px;margin-bottom:10px}
+input,select,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px}
+input{flex:1;min-width:0}button.p{background:var(--tx);color:var(--bg);font-weight:600;border:0}
+.card{display:grid;grid-template-columns:76px 1fr auto;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px;align-items:center}
+.card.hot{border-color:var(--up)}.img{width:76px;height:76px;border-radius:10px;background:#0b0f15 center/cover;display:grid;place-items:center;color:var(--mut);font-size:12px}
+.t{font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pr{text-align:right}.pr b{font-size:22px;display:block}.tag{font-size:12px;color:var(--mut)}
+.chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);margin:4px 4px 0 0;color:var(--mut)}
+.chip.w{color:var(--warn);border-color:var(--warn)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0d1117ee;backdrop-filter:blur(14px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;border-radius:0;color:var(--mut);min-height:56px}nav button.on{color:var(--tx);font-weight:600}
+dialog{width:100%;max-width:560px;margin:auto auto 0;border:1px solid var(--line);border-radius:20px 20px 0 0;background:var(--card);color:var(--tx);padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:#000a}.row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
+#upd{position:fixed;inset:0;background:var(--bg);display:none;place-items:center;text-align:center;z-index:9}#upd.on{display:grid}
+@media(prefers-reduced-motion:no-preference){dialog[open]{animation:s .18s ease-out}@keyframes s{from{transform:translateY(30px);opacity:0}}}
+</style></head><body>
+<div id="upd"><div><h1>Updating…</h1><div class="mut" id="um">Pulling the latest version</div></div></div>
+<main id="v"></main>
+<nav><button data-t="d" class="on">Discover</button><button data-t="s">Saved</button><button data-t="g">Settings</button></nav>
+<dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),gbp=n=>(n<0?"-":"")+"£"+Math.abs(n).toFixed(0);
+const ls=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},sv=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let tab="d",rows=[],cfg=ls("cfg",{q:"gaming pc rtx",sample:false,minProfit:40,auto:true}),bootCommit=null;
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function card(r){const p=r.profit,hot=p.profit>=cfg.minProfit&&r.confidence>=.5,u=r.hardware.unidentified.length;
+ return `<div class="card ${hot?"hot":""}" data-id="${esc(r.id)}"><div class="img" style="${r.image?`background-image:url('${esc(r.image)}')`:""}">${r.image?"":"no image"}</div>
+ <div><div class="t">${esc(r.title)}</div><span class="chip">${esc(r.hardware.cpu||"CPU ?")}</span><span class="chip">${esc(r.hardware.gpu||"GPU ?")}</span>
+ ${r.sample?'<span class="chip w">sample data</span>':""}${r.confidence<.5?'<span class="chip w">low confidence</span>':""}</div>
+ <div class="pr n"><b class="${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)}</b><span class="tag">${gbp(r.price)} · ${Math.round(p.roi*100)}% ROI</span></div></div>`}
+function list(a,empty){return a.length?a.map(card).join(""):`<p class="mut">${empty}</p>`}
+function render(){const v=$("#v");
+ if(tab=="d")v.innerHTML=`<h1>Discover</h1><div class="bar"><input id="q" value="${esc(cfg.q)}" enterkeyhint="search"><button class="p" id="go">Search</button></div>
+  <div id="res">${list(rows,"Search UK eBay for complete PCs. Deals are sorted by expected profit.")}</div>`;
+ if(tab=="s"){const s=ls("saved",[]);v.innerHTML=`<h1>Saved</h1>`+list(s,"Open a listing and tap Save to keep it here.")}
+ if(tab=="g")v.innerHTML=`<h1>Settings</h1><div class="row"><span>Minimum profit (£)</span><input id="mp" type="number" inputmode="numeric" value="${cfg.minProfit}" style="max-width:90px"></div>
+  <div class="row"><span>Use sample data</span><input id="sm" type="checkbox" ${cfg.sample?"checked":""} style="flex:0;min-height:0"></div>
+  <div class="row"><span>Update automatically on open</span><input id="au" type="checkbox" ${cfg.auto?"checked":""} style="flex:0;min-height:0"></div>
+  <div class="row"><span>Version</span><span class="n mut" id="ver">${bootCommit||"…"}</span></div>
+  <p><button id="chk">Check for updates</button> <span id="us" class="mut"></span></p>`}
+function open_(id){const r=[...rows,...ls("saved",[])].find(x=>x.id==id);if(!r)return;const p=r.profit,c=r.components;
+ $("#dlg").innerHTML=`<h1 class="n ${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)} <small class="mut">${Math.round(p.roi*100)}% ROI</small></h1><div class="t" style="-webkit-line-clamp:3">${esc(r.title)}</div>
+  ${["gpu","cpu"].map(k=>`<div class="row"><span>${k.toUpperCase()}: ${esc(r.hardware[k]||"not identified")}</span><span class="n">${gbp(c[k].value)} <span class="tag">${esc(c[k].source.replace("_"," "))}</span></span></div>`).join("")}
+  <div class="row"><span>Missing</span><span class="tag">${esc(r.hardware.unidentified.join(", ")||"none")}</span></div>
+  <div class="row"><span>Purchase</span><span class="n">${gbp(r.price)}</span></div><div class="row"><span>Fees</span><span class="n">${gbp(p.fees)}</span></div>
+  <div class="row"><span>Net resale</span><span class="n">${gbp(p.net_revenue)}</span></div><div class="row"><b>Max offer</b><b class="n">${gbp(p.max_offer)}</b></div>
+  <p class="tag">${esc(r.note)}</p><div class="bar"><button id="sv">${ls("saved",[]).some(x=>x.id==id)?"Remove":"Save"}</button><a href="${esc(r.url)}" target="_blank" rel="noopener" style="flex:1"><button class="p" style="width:100%">Open on eBay</button></a><button id="x">Close</button></div>`;
+ $("#dlg").showModal();$("#x").onclick=()=>$("#dlg").close();
+ $("#sv").onclick=()=>{let s=ls("saved",[]);s=s.some(x=>x.id==id)?s.filter(x=>x.id!=id):[r,...s];sv("saved",s);$("#dlg").close();render()}}
+async function search(){const b=$("#go");cfg.q=$("#q").value;sv("cfg",cfg);b.disabled=true;b.textContent="…";
+ try{const r=await fetch(`/api/search?q=${encodeURIComponent(cfg.q)}&sample=${cfg.sample}`);if(!r.ok)throw new Error((await r.text()).slice(0,140));rows=await r.json();$("#res").innerHTML=list(rows,"No listings found.")}
+ catch(e){$("#res").innerHTML=`<p class="dn">Search failed: ${esc(e.message)}</p><p class="mut">Check your eBay keys in .env, or turn on sample data in Settings.</p>`}
+ b.disabled=false;b.textContent="Search"}
+async function checkUpdate(manual){const us=$("#us");
+ try{const s=await (await fetch("/api/update/check")).json();
+  if(!s.enabled){if(us)us.textContent="Updates are off.";return}
+  if(s.error){if(us)us.textContent=s.error;return}
+  if(!s.behind){if(us)us.textContent="Up to date.";return}
+  if(s.dirty){if(us)us.textContent="Update waiting, but local changes block it.";return}
+  if(cfg.auto||manual)await applyUpdate(s)}catch{if(us)us.textContent="Can't reach the server."}}
+async function applyUpdate(){$("#upd").classList.add("on");
+ try{const r=await (await fetch("/api/update/apply",{method:"POST"})).json();
+  if(!r.ok){$("#upd").classList.remove("on");alert(r.error||"Update failed");return}
+  for(let i=0;i<40;i++){await new Promise(x=>setTimeout(x,1500));try{const h=await (await fetch("/api/health",{cache:"no-store"})).json();if(h.commit!==bootCommit){location.reload();return}}catch{}}
+  $("#um").textContent="Taking longer than expected. Pull to refresh in a moment."}
+ catch{setTimeout(()=>location.reload(),4000)}}
+document.addEventListener("click",e=>{const n=e.target.closest("nav button"),c=e.target.closest(".card");
+ if(n){tab=n.dataset.t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b==n));render()}
+ else if(c)open_(c.dataset.id);else if(e.target.id=="go")search();else if(e.target.id=="chk")checkUpdate(true)});
+document.addEventListener("change",e=>{const i=e.target.id;if(i=="mp")cfg.minProfit=+e.target.value;if(i=="sm")cfg.sample=e.target.checked;if(i=="au")cfg.auto=e.target.checked;sv("cfg",cfg)});
+document.addEventListener("keydown",e=>{if(e.key=="Enter"&&e.target.id=="q")search()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate(false)});
+(async()=>{render();try{bootCommit=(await (await fetch("/api/health")).json()).commit;const v=$("#ver");if(v)v.textContent=bootCommit}catch{}
+ if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");checkUpdate(false)})();
+</script></body></html>

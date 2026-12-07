@@ -1,4 +1,7 @@
+from pathlib import Path
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from . import updater
 from .extract import extract
 from .valuation import value_component
 from .profit import calc, Settings
@@ -15,7 +18,12 @@ def analyse(listing: dict, settings=Settings(), overrides=None):
             "note": "Valuations marked sample_estimate are NOT sold prices."}
 
 @app.get("/api/search")
-def search(q: str = "gaming pc rtx", max_price: float | None = None):
+def search(q: str = "gaming pc rtx", max_price: float | None = None, sample: bool = False):
+    if sample:
+        L = [("Gaming PC Ryzen 5 5600X RTX 3060 16GB DDR4 500GB NVMe 650W", 260), ("PC i7-10700K RTX 3070 32GB DDR4 1TB SSD", 450),
+             ("Office PC i5 8GB", 80)]
+        return [{**analyse({"id": f"s{i}", "title": t, "price": p, "location": "Sample", "image": None, "url": "#"}), "sample": True}
+                for i, (t, p) in enumerate(L)]
     from .ebay import EbayClient
     return sorted((analyse(l) for l in EbayClient().search(q, max_price)),
                   key=lambda x: x["profit"]["profit"], reverse=True)
@@ -23,3 +31,14 @@ def search(q: str = "gaming pc rtx", max_price: float | None = None):
 @app.post("/api/analyse")
 def analyse_ep(listing: dict, overrides: dict | None = None):
     return analyse(listing, overrides=overrides)
+
+@app.get("/api/health")
+def health(): return {"ok": True, "commit": updater.current()}
+
+@app.get("/api/update/check")
+def update_check(): return updater.status()
+
+@app.post("/api/update/apply")
+def update_apply(): return updater.apply()
+
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[2] / "frontend", html=True), name="ui")

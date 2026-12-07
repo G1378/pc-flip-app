@@ -27,63 +27,56 @@ dialog{width:100%;max-width:560px;margin:auto auto 0;border:1px solid var(--line
 dialog::backdrop{background:#000a}.row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
 #upd{position:fixed;inset:0;background:var(--bg);display:none;place-items:center;text-align:center;z-index:9}#upd.on{display:grid}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:s .18s ease-out}@keyframes s{from{transform:translateY(30px);opacity:0}}}
-</style></head><body>
+.pill{display:flex;gap:6px;margin-bottom:10px}.pill button{flex:1;min-height:38px;padding:6px}.pill button.on{background:var(--tx);color:var(--bg)}.st{font-size:13px;margin:-4px 0 10px}label.row{align-items:center;gap:10px}label.row input{max-width:120px;text-align:right}</style></head><body>
 <div id="upd"><div><h1>Updating…</h1><div class="mut" id="um">Pulling the latest version</div></div></div>
 <main id="v"></main>
-<nav><button data-t="d" class="on">Discover</button><button data-t="s">Saved</button><button data-t="g">Settings</button></nav>
+<nav><button data-t="d" class="on">Deals</button><button data-t="p">Prices</button><button data-t="g">Settings</button></nav>
 <dialog id="dlg"></dialog>
 <script>
 const $=s=>document.querySelector(s),gbp=n=>(n<0?"-":"")+"£"+Math.abs(n).toFixed(0);
-const ls=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},sv=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-let tab="d",rows=[],cfg=ls("cfg",{q:"gaming pc rtx",sample:false,minProfit:40,auto:true}),bootCommit=null;
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function card(r){const p=r.profit,hot=p.profit>=cfg.minProfit&&r.confidence>=.5,u=r.hardware.unidentified.length;
- return `<div class="card ${hot?"hot":""}" data-id="${esc(r.id)}"><div class="img" style="${r.image?`background-image:url('${esc(r.image)}')`:""}">${r.image?"":"no image"}</div>
- <div><div class="t">${esc(r.title)}</div><span class="chip">${esc(r.hardware.cpu||"CPU ?")}</span><span class="chip">${esc(r.hardware.gpu||"GPU ?")}</span>
- ${r.sample?'<span class="chip w">sample data</span>':""}${r.confidence<.5?'<span class="chip w">low confidence</span>':""}</div>
- <div class="pr n"><b class="${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)}</b><span class="tag">${gbp(r.price)} · ${Math.round(p.roi*100)}% ROI</span></div></div>`}
-function list(a,empty){return a.length?a.map(card).join(""):`<p class="mut">${empty}</p>`}
+const api=async(u,o)=>{const r=await fetch(u,o);if(!r.ok){let t=await r.text();try{t=JSON.parse(t).detail||t}catch{}throw new Error(String(t).slice(0,300))}return r.json()};
+const send=(u,b,m="POST")=>api(u,{method:m,headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+let tab="d",view="new",deals=[],comps=[],cat="",qs="",S={},bootCommit=null,auto=localStorage.getItem("auto")!=="0";
+const ago=t=>!t?"never":(d=>d<1?"today":d<2?"1 day ago":Math.floor(d)+" days ago")((Date.now()/1000-t)/86400);
+const F=[["min_profit","Minimum profit (£)"],["min_roi_pct","Minimum ROI (%)"],["postcode","Your postcode"],["max_distance","Max distance, collection-only (miles)"],
+["search_query","eBay search term"],["search_pages","Pages per search (50 listings each)"],["search_minutes","Search every (minutes)"],["ask_discount_pct","Asking-to-sold discount (%)"],
+["min_listings","Listings needed for a confident price"],["fee_pct","eBay fee on sales (%)"],["fee_fixed","eBay fixed fee per sale (£)"],["testing","Testing cost per PC (£)"],["risk_pct","Dead-part risk allowance (%)"],
+["generic_ram","Assumed value: unknown RAM (£)"],["generic_storage","Assumed value: unknown storage (£)"],["generic_psu","Assumed value: unknown PSU (£)"],["generic_mobo","Assumed value: unknown motherboard (£)"],
+["ntfy_url","ntfy server"],["ntfy_topic","ntfy topic (secret)"]];
+function card(r){const p=r.profit;return `<div class="card ${p.meets_targets?"hot":""}" data-id="${esc(r.id)}"><div class="img" style="${r.image?`background-image:url('${esc(r.image)}')`:""}">${r.image?"":"no image"}</div>
+<div><div class="t">${esc(r.title)}</div><span class="chip">${esc(r.hardware.cpu||"CPU ?")}</span><span class="chip">${esc(r.hardware.gpu||"GPU ?")}</span>${r.collection_only?`<span class="chip">collect${r.distance!=null?" · "+r.distance+"mi":""}</span>`:""}${r.confidence<.5?'<span class="chip w">low confidence</span>':""}</div>
+<div class="pr n"><b class="${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)}</b><span class="tag">${gbp(r.price+(r.shipping||0))} · ${Math.round(p.roi*100)}% ROI</span></div></div>`}
 function render(){const v=$("#v");
- if(tab=="d")v.innerHTML=`<h1>Discover</h1><div class="bar"><input id="q" value="${esc(cfg.q)}" enterkeyhint="search"><button class="p" id="go">Search</button></div>
-  <div id="res">${list(rows,"Search UK eBay for complete PCs. Deals are sorted by expected profit.")}</div>`;
- if(tab=="s"){const s=ls("saved",[]);v.innerHTML=`<h1>Saved</h1>`+list(s,"Open a listing and tap Save to keep it here.")}
- if(tab=="g")v.innerHTML=`<h1>Settings</h1><div class="row"><span>Minimum profit (£)</span><input id="mp" type="number" inputmode="numeric" value="${cfg.minProfit}" style="max-width:90px"></div>
-  <div class="row"><span>Use sample data</span><input id="sm" type="checkbox" ${cfg.sample?"checked":""} style="flex:0;min-height:0"></div>
-  <div class="row"><span>Update automatically on open</span><input id="au" type="checkbox" ${cfg.auto?"checked":""} style="flex:0;min-height:0"></div>
-  <div class="row"><span>Version</span><span class="n mut" id="ver">${bootCommit||"…"}</span></div>
-  <p><button id="chk">Check for updates</button> <span id="us" class="mut"></span></p>`}
-function open_(id){const r=[...rows,...ls("saved",[])].find(x=>x.id==id);if(!r)return;const p=r.profit,c=r.components;
- $("#dlg").innerHTML=`<h1 class="n ${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)} <small class="mut">${Math.round(p.roi*100)}% ROI</small></h1><div class="t" style="-webkit-line-clamp:3">${esc(r.title)}</div>
-  ${["gpu","cpu"].map(k=>`<div class="row"><span>${k.toUpperCase()}: ${esc(r.hardware[k]||"not identified")}</span><span class="n">${gbp(c[k].value)} <span class="tag">${esc(c[k].source.replace("_"," "))}</span></span></div>`).join("")}
-  <div class="row"><span>Missing</span><span class="tag">${esc(r.hardware.unidentified.join(", ")||"none")}</span></div>
-  <div class="row"><span>Purchase</span><span class="n">${gbp(r.price)}</span></div><div class="row"><span>Fees</span><span class="n">${gbp(p.fees)}</span></div>
-  <div class="row"><span>Net resale</span><span class="n">${gbp(p.net_revenue)}</span></div><div class="row"><b>Max offer</b><b class="n">${gbp(p.max_offer)}</b></div>
-  <p class="tag">${esc(r.note)}</p><div class="bar"><button id="sv">${ls("saved",[]).some(x=>x.id==id)?"Remove":"Save"}</button><a href="${esc(r.url)}" target="_blank" rel="noopener" style="flex:1"><button class="p" style="width:100%">Open on eBay</button></a><button id="x">Close</button></div>`;
- $("#dlg").showModal();$("#x").onclick=()=>$("#dlg").close();
- $("#sv").onclick=()=>{let s=ls("saved",[]);s=s.some(x=>x.id==id)?s.filter(x=>x.id!=id):[r,...s];sv("saved",s);$("#dlg").close();render()}}
-async function search(){const b=$("#go");cfg.q=$("#q").value;sv("cfg",cfg);b.disabled=true;b.textContent="…";
- try{const r=await fetch(`/api/search?q=${encodeURIComponent(cfg.q)}&sample=${cfg.sample}`);if(!r.ok){const t=await r.text();let d=t;try{d=JSON.parse(t).detail||t}catch{}throw new Error(String(d).slice(0,300))};rows=await r.json();$("#res").innerHTML=list(rows,"No listings found.")}
- catch(e){$("#res").innerHTML=`<p class="dn">Search failed: ${esc(e.message)}</p><p class="mut">Check your eBay keys in .env, or turn on sample data in Settings.</p>`}
- b.disabled=false;b.textContent="Search"}
-async function checkUpdate(manual){const us=$("#us");
- try{const s=await (await fetch("/api/update/check")).json();
-  if(!s.enabled){if(us)us.textContent="Updates are off.";return}
-  if(s.error){if(us)us.textContent=s.error;return}
-  if(!s.behind){if(us)us.textContent="Up to date.";return}
-  if(s.dirty){if(us)us.textContent="Update waiting, but local changes block it.";return}
-  if(cfg.auto||manual)await applyUpdate(s)}catch{if(us)us.textContent="Can't reach the server."}}
-async function applyUpdate(){$("#upd").classList.add("on");
- try{const r=await (await fetch("/api/update/apply",{method:"POST"})).json();
-  if(!r.ok){$("#upd").classList.remove("on");alert(r.error||"Update failed");return}
-  for(let i=0;i<40;i++){await new Promise(x=>setTimeout(x,1500));try{const h=await (await fetch("/api/health",{cache:"no-store"})).json();if(h.commit!==bootCommit){location.reload();return}}catch{}}
-  $("#um").textContent="Taking longer than expected. Pull to refresh in a moment."}
- catch{setTimeout(()=>location.reload(),4000)}}
-document.addEventListener("click",e=>{const n=e.target.closest("nav button"),c=e.target.closest(".card");
- if(n){tab=n.dataset.t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b==n));render()}
- else if(c)open_(c.dataset.id);else if(e.target.id=="go")search();else if(e.target.id=="chk")checkUpdate(true)});
-document.addEventListener("change",e=>{const i=e.target.id;if(i=="mp")cfg.minProfit=+e.target.value;if(i=="sm")cfg.sample=e.target.checked;if(i=="au")cfg.auto=e.target.checked;sv("cfg",cfg)});
-document.addEventListener("keydown",e=>{if(e.key=="Enter"&&e.target.id=="q")search()});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate(false)});
-(async()=>{render();try{bootCommit=(await (await fetch("/api/health")).json()).commit;const v=$("#ver");if(v)v.textContent=bootCommit}catch{}
- if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");checkUpdate(false)})();
+if(tab=="d"){v.innerHTML=`<h1>Deals</h1><div class="st mut" id="st"></div><div class="pill">${[["new","Profitable"],["near","Near misses"],["saved","Saved"]].map(([k,l])=>`<button data-v="${k}" class="${view==k?"on":""}">${l}</button>`).join("")}</div><div id="list"></div>`;loadDeals();status()}
+if(tab=="p"){v.innerHTML=`<h1>Prices</h1><div class="bar"><input id="qs" placeholder="Search parts" value="${esc(qs)}"><select id="cat">${["","GPU","CPU","RAM","SSD","HDD","PSU","MOBO"].map(c=>`<option value="${c}" ${c==cat?"selected":""}>${c||"All"}</option>`).join("")}</select></div><div id="list"></div>`;loadComps()}
+if(tab=="g"){v.innerHTML=`<h1>Settings</h1>`+F.map(([k,l])=>`<label class="row"><span style="flex:1">${l}</span><input data-k="${k}" type="${typeof S[k]=="number"?"number":"text"}" step="any" inputmode="${typeof S[k]=="number"?"decimal":"text"}" value="${esc(S[k])}"></label>`).join("")+
+`<label class="row"><span style="flex:1">Update automatically on open</span><input id="au" type="checkbox" ${auto?"checked":""} style="flex:0;min-height:0"></label><div class="row"><span>Version</span><span class="n mut">${bootCommit||"…"}</span></div><p><button id="chk">Check for updates</button> <span id="us" class="mut"></span></p>`}}
+async function status(){try{const s=await api("/api/status");$("#st").innerHTML=`Prices loaded: ${s.priced}/${s.components} · ${s.deals} listings seen · last search ${s.last_search?Math.round((Date.now()/1000-s.last_search)/60)+" min ago":"–"}`+(s.last_error?`<br><span class="dn">${esc(s.last_error)}</span>`:"")}catch{}}
+async function loadDeals(){try{deals=await api("/api/deals?view="+view);$("#list").innerHTML=deals.length?deals.map(card).join(""):`<p class="mut">${view=="new"?"No profitable PCs yet. Prices fill in over the first hour; check Near misses meanwhile.":"Nothing here."}</p>`}catch(e){$("#list").innerHTML=`<p class="dn">${esc(e.message)}</p>`}}
+async function loadComps(){comps=await api(`/api/components?cat=${cat}&q=${encodeURIComponent(qs)}`);$("#list").innerHTML=comps.map(c=>`<div class="row" data-c="${c.id}"><span>${esc(c.name)}<br><span class="tag">${c.cat} · ${c.manual?"manual":c.n+" listings"} · ${ago(c.updated)}</span></span><b class="n">${c.price!=null?gbp(c.price):"–"}</b></div>`).join("")}
+function openDeal(id){const r=deals.find(x=>x.id==id);if(!r)return;const p=r.profit;
+$("#dlg").innerHTML=`<h1 class="n ${p.profit>=0?"up":"dn"}">${p.profit>=0?"+":""}${gbp(p.profit)} <small class="mut">${Math.round(p.roi*100)}% ROI</small></h1><div class="t" style="-webkit-line-clamp:3">${esc(r.title)}</div>
+${r.parts.map(x=>`<div class="row"><span>${x.label}: ${esc(x.name)}<br><span class="tag ${x.assumed||!x.value?"dn":""}">${esc(x.source)}${x.n?` · ${x.n} listings`:""}</span></span><span class="n">${gbp(x.value)}</span></div>`).join("")}
+<div class="row"><span>Purchase + delivery</span><span class="n">${gbp(r.price+(r.shipping||0))}</span></div><div class="row"><span>Net resale after costs</span><span class="n">${gbp(p.net_revenue)}</span></div><div class="row"><b>Max offer</b><b class="n">${gbp(p.max_offer)}</b></div>
+<p class="tag">${esc(r.note)}</p><div class="bar"><button data-s="saved">Save</button><button data-s="purchased">Bought</button><button data-s="dismissed">Dismiss</button></div><div class="bar"><a href="${esc(r.url)}" target="_blank" rel="noopener" style="flex:1"><button class="p" style="width:100%">Open on eBay</button></a><button id="x">Close</button></div>`;
+$("#dlg").dataset.id=id;$("#dlg").showModal()}
+function openComp(id){const c=comps.find(x=>x.id==id);$("#dlg").innerHTML=`<h1>${esc(c.name)}</h1><p class="tag">${c.source} · ${c.n} listings · updated ${ago(c.updated)}</p>
+<label class="row"><span style="flex:1">Price (£)</span><input id="ep" type="number" step="any" value="${c.price??""}"></label><label class="row"><span style="flex:1">Refresh every (days)</span><input id="ei" type="number" value="${c.interval_days}"></label><label class="row"><span style="flex:1">Postage when sold (£)</span><input id="eo" type="number" step="any" value="${c.postage}"></label>
+<div class="bar" style="margin-top:12px"><button class="p" id="es">Save</button><button id="ea">Back to auto</button><button id="er">Refresh now</button></div><button id="x" style="width:100%">Close</button>`;$("#dlg").dataset.cid=id;$("#dlg").showModal()}
+document.addEventListener("click",async e=>{const t=e.target,n=t.closest("nav button"),c=t.closest(".card"),d=$("#dlg");
+if(n){tab=n.dataset.t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b==n));render()}
+else if(t.dataset.v){view=t.dataset.v;render()}
+else if(c)openDeal(c.dataset.id);else if(t.closest("[data-c]"))openComp(t.closest("[data-c]").dataset.c);
+else if(t.id=="x")d.close();else if(t.id=="chk")checkUpdate(true);
+else if(t.dataset.s){await send(`/api/deals/status?id=${encodeURIComponent(d.dataset.id)}&status=${t.dataset.s}`);d.close();loadDeals()}
+else if(["es","ea","er"].includes(t.id)){const id=d.dataset.cid;t.disabled=true;try{if(t.id=="er")await send(`/api/components/${id}/refresh`);else await send(`/api/components/${id}`,t.id=="ea"?{auto:true}:{price:$("#ep").value,interval_days:$("#ei").value,postage:$("#eo").value},"PUT");d.close();loadComps()}catch(x){alert(x.message);t.disabled=false}}});
+document.addEventListener("change",async e=>{const t=e.target;if(t.dataset.k)S=await send("/api/settings",{[t.dataset.k]:t.value},"PUT");else if(t.id=="au"){auto=t.checked;localStorage.setItem("auto",auto?"1":"0")}else if(t.id=="cat"){cat=t.value;loadComps()}});
+document.addEventListener("input",e=>{if(e.target.id=="qs"){qs=e.target.value;clearTimeout(window._q);window._q=setTimeout(loadComps,250)}});
+async function checkUpdate(manual){const us=$("#us");try{const s=await api("/api/update/check");if(!s.enabled){if(us)us.textContent="Updates are off.";return}if(s.error){if(us)us.textContent=s.error;return}
+if(!s.behind){if(us)us.textContent="Up to date.";return}if(s.dirty){if(us)us.textContent="Update waiting, but local changes block it.";return}if(auto||manual)await applyUpdate()}catch{if(us)us.textContent="Can't reach the server."}}
+async function applyUpdate(){$("#upd").classList.add("on");try{const r=await send("/api/update/apply");if(!r.ok){$("#upd").classList.remove("on");alert(r.error||"Update failed");return}
+for(let i=0;i<60;i++){await new Promise(x=>setTimeout(x,2000));try{const h=await api("/api/health");if(h.commit!==bootCommit){location.reload();return}}catch{}}$("#um").textContent="Taking longer than expected. Reopen the app in a moment."}catch{setTimeout(()=>location.reload(),5000)}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkUpdate(false);if(tab=="d")loadDeals()}});
+(async()=>{try{S=await api("/api/settings");bootCommit=(await api("/api/health")).commit}catch{}render();if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");checkUpdate(false)})();
 </script></body></html>

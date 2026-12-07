@@ -1,44 +1,63 @@
+import json, os, time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from . import updater
-from .extract import extract
-from .valuation import value_component
-from .profit import calc, Settings
+from . import updater, db, catalogue, analysis, jobs, pricing
 
-app = FastAPI(title="PC Arbitrage Scanner")
+@asynccontextmanager
+async def lifespan(app):
+    db.init(); catalogue.seed()
+    if not os.getenv("NO_JOBS"): jobs.start()
+    yield
 
-def analyse(listing: dict, settings=Settings(), overrides=None):
-    hw = extract(listing["title"] + " " + listing.get("description", ""))
-    parts = {k: value_component(hw[k], overrides=overrides) for k in ("gpu", "cpu")}
-    gross = sum(p["value"] for p in parts.values())
-    conf = min((p["confidence"] for p in parts.values()), default=0)
-    return {**listing, "hardware": hw, "components": parts, "confidence": conf,
-            "profit": calc(listing["price"], gross, settings),
-            "note": "Valuations marked sample_estimate are NOT sold prices."}
+app = FastAPI(title="PC Flip", lifespan=lifespan)
 
-@app.get("/api/search")
-def search(q: str = "gaming pc rtx", max_price: float | None = None, sample: bool = False):
-    if sample:
-        L = [("Gaming PC Ryzen 5 5600X RTX 3060 16GB DDR4 500GB NVMe 650W", 260), ("PC i7-10700K RTX 3070 32GB DDR4 1TB SSD", 450),
-             ("Office PC i5 8GB", 80)]
-        return [{**analyse({"id": f"s{i}", "title": t, "price": p, "location": "Sample", "image": None, "url": "#"}), "sample": True}
-                for i, (t, p) in enumerate(L)]
-    import httpx
+@app.get("/api/status")
+def status():
+    t = db.q("SELECT COUNT(*) n, SUM(price IS NOT NULL) p FROM components")[0]
+    return {"components": t["n"], "priced": t["p"] or 0, "deals": db.q("SELECT COUNT(*) n FROM deals")[0]["n"], **jobs.state}
+
+@app.get("/api/settings")
+def get_settings(): return db.settings()
+
+@app.put("/api/settings")
+def put_settings(d: dict): return db.save_settings(d)
+
+@app.get("/api/deals")
+def deals(view: str = "new"):
+    s = db.settings(); C = analysis.comps(); out = []
+    where = "status IN ('saved','purchased')" if view == "saved" else "status='new'"
+    for r in db.q(f"SELECT * FROM deals WHERE {where} ORDER BY first_seen DESC LIMIT 600"):
+        a = analysis.analyse(json.loads(r["data"]), s, C); a["status"] = r["status"]; p = a["profit"]
+        if view != "saved" and a["too_far"]: continue
+        if view == "new" and not p["meets_targets"]: continue
+        if view == "near" and (p["meets_targets"] or p["profit"] <= 0.5 * s["min_profit"]): continue
+        out.append(a)
+    return sorted(out, key=lambda x: -x["profit"]["profit"])[:100]
+
+@app.post("/api/deals/status")
+def deal_status(id: str, status: str):
+    if status in ("new", "saved", "dismissed", "purchased"): db.q("UPDATE deals SET status=? WHERE id=?", (status, id))
+    return {"ok": True}
+
+@app.get("/api/components")
+def components(cat: str = "", q: str = ""):
+    return db.q("SELECT * FROM components WHERE (?='' OR cat=?) AND name LIKE ? ORDER BY cat, name LIMIT 300", (cat, cat, f"%{q}%"))
+
+@app.put("/api/components/{cid}")
+def edit_component(cid: int, d: dict):
+    if d.get("auto"): db.q("UPDATE components SET manual=0, updated=0 WHERE id=?", (cid,))
+    elif d.get("price") not in (None, ""): db.q("UPDATE components SET price=?, manual=1, source='manual', updated=? WHERE id=?", (float(d["price"]), time.time(), cid))
+    for k in ("interval_days", "postage"):
+        if d.get(k) not in (None, ""): db.q(f"UPDATE components SET {k}=? WHERE id=?", (float(d[k]), cid))
+    return db.q("SELECT * FROM components WHERE id=?", (cid,))[0]
+
+@app.post("/api/components/{cid}/refresh")
+def refresh_component(cid: int):
     from .ebay import EbayClient
-    try:
-        return sorted((analyse(l) for l in EbayClient().search(q, max_price)),
-                      key=lambda x: x["profit"]["profit"], reverse=True)
-    except KeyError as e:
-        raise HTTPException(500, f"{e.args[0]} is not set in .env. Add it, then run: docker compose up -d --force-recreate")
-    except httpx.HTTPStatusError as e:
-        raise HTTPException(502, f"eBay returned {e.response.status_code}: {e.response.text[:300]}")
-    except httpx.HTTPError as e:
-        raise HTTPException(502, f"Couldn't reach eBay: {e}")
-
-@app.post("/api/analyse")
-def analyse_ep(listing: dict, overrides: dict | None = None):
-    return analyse(listing, overrides=overrides)
+    pricing.refresh(db.q("SELECT * FROM components WHERE id=?", (cid,))[0], EbayClient(), db.settings())
+    return db.q("SELECT * FROM components WHERE id=?", (cid,))[0]
 
 @app.get("/api/health")
 def health(): return {"ok": True, "commit": updater.current()}

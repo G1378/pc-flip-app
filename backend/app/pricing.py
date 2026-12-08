@@ -45,22 +45,30 @@ def title_ok(cat, name, title):
 
 # --- estimate and confidence -------------------------------------------------------------------------------------------
 def _clean(prices):
+    """Drop junk: far from the middle, or a price well above all the rest (anomalous high)."""
     s = sorted(p for p in prices if p > 0)
     if not s: return []
-    med = statistics.median(s)
-    return [p for p in s if 0.5 * med <= p <= 2 * med]
+    med = statistics.median(s); s = [p for p in s if 0.5 * med <= p <= 2 * med]
+    if len(s) >= 4:
+        keep = []
+        for i, p in enumerate(s):
+            rest = s[:i] + s[i + 1:]; m = statistics.median(rest)
+            iqr = rest[round(.75 * (len(rest) - 1))] - rest[round(.25 * (len(rest) - 1))]
+            if p <= max(1.3 * m, m + 3 * iqr): keep.append(p)
+        s = keep or s
+    return s
 
 def estimate(prices, discount, min_n, pct=25):
     """Low percentile of strictly matched asking prices (default 25th), minus the asking-vs-sold discount."""
     s = _clean(prices)
     if not s: return None
-    return round(s[round(pct / 100 * (len(s) - 1))] * (1 - discount) * (0.85 if len(prices) < min_n else 1), 2)
+    return round(s[round(pct / 100 * (len(s) - 1))] * (1 - discount) * (0.85 if len(s) < min_n else 1), 2)
 
 def cbase(prices):
     """0-70: how many comparable listings, and how tightly their prices agree."""
     s = _clean(prices)
     if not s: return 0
-    n = min(len(prices) / 10, 1) * 40
+    n = min(len(s) / 10, 1) * 40
     if len(s) < 3: return round(n)
     spread = (s[round(.75 * (len(s) - 1))] - s[round(.25 * (len(s) - 1))]) / statistics.median(s)
     return round(n + (1 - min(spread / 0.5, 1)) * 30)
@@ -100,7 +108,9 @@ def refresh(c, client, s):
         ok = [i for i in client.search(c["query"], limit=100, condition="3000")
               if i["id"] not in bad and not i["variation"] and _age(i) <= s["max_listing_age_days"] and title_ok(c["cat"], c["name"], i["title"]) and strict_ok(c["cat"], i["title"])]
         db.q("DELETE FROM evidence WHERE cid=?", (c["id"],))
-        db.many("INSERT INTO evidence VALUES(?,?,?,?,?)", [(c["id"], i["id"], i["title"][:120], i["price"], i["url"]) for i in ok])
+        kept = _clean([i["price"] for i in ok]); lo, hi = (min(kept), max(kept)) if kept else (0, 0)
+        db.many("INSERT INTO evidence(cid,item_id,title,price,url,anomalous) VALUES(?,?,?,?,?,?)",
+                [(c["id"], i["id"], i["title"][:120], i["price"], i["url"], int(not lo <= i["price"] <= hi)) for i in ok])
         set_price(c, [i["price"] for i in ok], s)
     except Exception:
         db.q("UPDATE components SET updated=? WHERE id=?", (time.time() - c["interval_days"] * 86400 + 3 * 3600, c["id"]))

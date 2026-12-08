@@ -71,7 +71,7 @@ def edit_component(cid: int, d: dict):
 
 @app.get("/api/components/{cid}/evidence")
 def evidence(cid: int):
-    return {"listings": db.q("SELECT item_id,title,price,url FROM evidence WHERE cid=? ORDER BY price", (cid,)),
+    return {"listings": db.q("SELECT item_id,title,price,url,anomalous FROM evidence WHERE cid=? ORDER BY price", (cid,)),
             "history": db.q("SELECT ts,price,n FROM history WHERE cid=? ORDER BY ts DESC LIMIT 6", (cid,))}
 
 @app.post("/api/evidence/exclude")

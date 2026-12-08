@@ -110,3 +110,10 @@ def test_old_prices_requeued(tmp_path, monkeypatch):
     db.q("UPDATE components SET price=100, cbase=NULL, updated=999 WHERE name='RTX 3070'")
     db.init()
     assert db.q("SELECT updated FROM components WHERE name='RTX 3070'")[0]["updated"] == 0
+
+
+def test_anomalous_high_price_ignored():
+    prices = [100, 102, 98, 101, 99, 150]
+    assert 150 not in pricing._clean(prices) and len(pricing._clean(prices)) == 5
+    assert pricing.estimate(prices, 0, 5) == pricing.estimate(prices[:-1], 0, 5)
+    assert pricing._clean([100, 120, 140, 160, 180]) == [100, 120, 140, 160, 180]   # a genuine spread is kept

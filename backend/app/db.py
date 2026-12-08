@@ -32,6 +32,7 @@ def init():
         for col in ("pending REAL", "raw REAL", "cbase REAL", "flag TEXT", "verified_at REAL", "verified_price REAL"):
             try: c.execute("ALTER TABLE components ADD COLUMN " + col)
             except sqlite3.OperationalError: pass
+        c.execute("UPDATE components SET updated=0 WHERE cbase IS NULL AND manual=0")  # prices from before confidence existed: re-price them
         c.commit(); c.close()
 
 def settings():

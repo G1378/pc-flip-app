@@ -102,3 +102,11 @@ def test_analyse_listing_without_gpu_or_storage():
     a = analysis.analyse(d, dict(db.DEFAULTS), {})
     assert {p["source"] for p in a["parts"]} >= {"listing says no dedicated GPU", "listing says no storage", "listing says no PSU"}
     assert all("conf" in p for p in a["parts"]) and "uncertain_pct" in a
+
+
+def test_old_prices_requeued(tmp_path, monkeypatch):
+    from app import catalogue
+    monkeypatch.setattr(db, "PATH", str(tmp_path / "m.db")); db.init(); catalogue.seed()
+    db.q("UPDATE components SET price=100, cbase=NULL, updated=999 WHERE name='RTX 3070'")
+    db.init()
+    assert db.q("SELECT updated FROM components WHERE name='RTX 3070'")[0]["updated"] == 0

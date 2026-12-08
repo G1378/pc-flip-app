@@ -46,7 +46,7 @@ def loop():
         try:
             s = db.settings(); client = client or EbayClient()
             if time.time() - state["last_search"] >= s["search_minutes"] * 60: search_cycle(client, s)
-            refresh_due(client, s); state["last_error"] = None if not state["last_error"] or "Error" not in state["last_error"] else state["last_error"]
+            refresh_due(client, s); pricing.ladder_check(s['spot_recheck_days']); state["last_error"] = None if not state["last_error"] or "Error" not in state["last_error"] else state["last_error"]
         except Exception as e: state["last_error"] = str(e)[:200]; log.exception("job loop")
         time.sleep(60)
 

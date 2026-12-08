@@ -35,3 +35,37 @@ def seed():
     for cat, name, query in items():
         db.q("INSERT OR IGNORE INTO components(cat,name,key,query,interval_days,postage) VALUES(?,?,?,?,?,?)",
              (cat, name, canon(name), query, 7 if cat in ("GPU", "CPU") else 30, POSTAGE[cat]))
+
+_G = """GT 1030|GTX 1050|GTX 1050 Ti|GTX 1060 6GB|GTX 1070|GTX 1070 Ti|GTX 1080|GTX 1080 Ti
+GTX 1650|GTX 1650 Super|GTX 1660|GTX 1660 Super|GTX 1660 Ti
+RTX 2060 6GB|RTX 2060 Super|RTX 2070|RTX 2070 Super|RTX 2080|RTX 2080 Super|RTX 2080 Ti
+RTX 3050 6GB|RTX 3060 12GB|RTX 3060 Ti|RTX 3070|RTX 3070 Ti|RTX 3080|RTX 3080 Ti|RTX 3090
+RTX 4060|RTX 4060 Ti 8GB|RTX 4070|RTX 4070 Super|RTX 4070 Ti|RTX 4080|RTX 4090
+RTX 5060|RTX 5060 Ti|RTX 5070|RTX 5070 Ti|RTX 5080|RTX 5090
+RX 5500 XT|RX 5600 XT|RX 5700|RX 5700 XT
+RX 570 8GB|RX 580 8GB|RX 590
+RX 6500 XT|RX 6600|RX 6600 XT|RX 6650 XT|RX 6700 XT|RX 6750 XT|RX 6800|RX 6800 XT|RX 6900 XT
+RX 7600|RX 7700 XT|RX 7800 XT|RX 7900 GRE|RX 7900 XT|RX 7900 XTX
+Arc A380|Arc A750|Arc A770
+GTX 1060 6GB|RTX 2060 6GB|RTX 3060 12GB|RTX 4060|RTX 5060
+GTX 1070|RTX 2070|RTX 3070|RTX 4070|RTX 5070
+GTX 1080|RTX 2080|RTX 3080|RTX 4080|RTX 5080
+RX 580 8GB|RX 5600 XT|RX 6600|RX 7600
+RX 5700 XT|RX 6700 XT|RX 7700 XT"""
+_C = """Ryzen 5 5500|Ryzen 5 5600|Ryzen 5 5600X
+Ryzen 7 5700X|Ryzen 7 5800X|Ryzen 7 5800X3D
+Ryzen 5 5600X|Ryzen 7 5800X|Ryzen 9 5900X|Ryzen 9 5950X
+Ryzen 5 7600|Ryzen 5 7600X|Ryzen 7 7700|Ryzen 7 7700X|Ryzen 9 7900X|Ryzen 9 7950X
+i3 10100F|i5 10400F|i7 10700|i7 10700K|i9 10900K
+i3 12100F|i5 12400F|i5 12600K|i7 12700K|i9 12900K
+i5 13400F|i5 13600K|i7 13700K|i9 13900K
+i5 14400F|i5 14600K|i7 14700K|i9 14900K
+Ryzen 5 1600|Ryzen 5 2600|Ryzen 5 3600|Ryzen 5 5600|Ryzen 5 7600
+Ryzen 7 1700|Ryzen 7 2700X|Ryzen 7 3700X|Ryzen 7 5700X|Ryzen 7 7700
+i5 8400|i5 10400F|i5 12400F|i5 14400F
+i7 8700|i7 10700|i7 12700K|i7 14700K"""
+# (names lowest to highest, lowest allowed price ratio between neighbours). Used to flag implausible price gaps.
+LADDERS = [(l.split("|"), 0.97) for l in (_G + "\n" + _C).split("\n")]
+LADDERS += [([f"{g}GB {d} RAM" for g in RAM_T], 0.85) for d in ("DDR3", "DDR4", "DDR5")]
+LADDERS += [([f"{g}GB {d} RAM" for d in ("DDR3", "DDR4", "DDR5")], 0.85) for g in (8, 16, 32)]
+LADDERS += [([f"{sz(t)} SSD" for t in SSD_T], 0.85), ([f"{sz(t)} HDD" for t in HDD_T], 0.85), ([f"{w}W PSU" for w in PSU_T], 0.8)]

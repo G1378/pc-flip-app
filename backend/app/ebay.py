@@ -26,9 +26,9 @@ class EbayClient:
 
     def _h(self): return {"Authorization": f"Bearer {self._token()}", "X-EBAY-C-MARKETPLACE-ID": self.mkt}
 
-    def search(self, q, category=None, limit=50, offset=0):
+    def search(self, q, category=None, limit=50, offset=0, condition=None):
         """Fixed-price (no auctions) UK-located listings."""
-        p = {"q": q, "limit": limit, "offset": offset, "filter": "buyingOptions:{FIXED_PRICE},itemLocationCountry:GB"}
+        p = {"q": q, "limit": limit, "offset": offset, "filter": "buyingOptions:{FIXED_PRICE},itemLocationCountry:GB" + (f",conditionIds:{{{condition}}}" if condition else "")}
         if category: p["category_ids"] = category
         r = httpx.get(f"{self.base}/buy/browse/v1/item_summary/search", headers=self._h(), params=p, timeout=30)
         r.raise_for_status(); out = []

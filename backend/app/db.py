@@ -8,9 +8,10 @@ CREATE TABLE IF NOT EXISTS evidence(cid INTEGER, item_id TEXT, title TEXT, price
 CREATE INDEX IF NOT EXISTS ev_c ON evidence(cid);
 CREATE TABLE IF NOT EXISTS history(cid INTEGER, ts REAL, price REAL, n INTEGER);
 CREATE TABLE IF NOT EXISTS excluded(item_id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS spots(period INTEGER, cid INTEGER);
 CREATE TABLE IF NOT EXISTS deals(id TEXT PRIMARY KEY, data TEXT, first_seen REAL, status TEXT DEFAULT 'new', notified INTEGER DEFAULT 0);"""
 DEFAULTS = dict(min_profit=50, min_roi_pct=25, max_distance=50, postcode="", search_query="gaming pc", search_pages=2, search_minutes=10,
-    fee_pct=0, fee_fixed=0, testing=10, risk_pct=0, ask_discount_pct=10, min_listings=5,
+    fee_pct=0, fee_fixed=0, testing=10, risk_pct=0, ask_discount_pct=15, price_percentile=25, max_listing_age_days=21, spot_flagged_max=10, spot_random=3, spot_every_days=1, spot_recheck_days=30, spot_min_conf=60, max_unverified_pct=30, min_listings=5,
     generic_ram=15, generic_storage=10, generic_psu=15, generic_mobo=25, ntfy_url="https://ntfy.sh", ntfy_topic="")
 
 def _conn():
@@ -28,8 +29,9 @@ def q(sql, a=()):
 def init():
     with _l:
         c = _conn(); c.executescript(SCHEMA)
-        try: c.execute("ALTER TABLE components ADD COLUMN pending REAL")
-        except sqlite3.OperationalError: pass
+        for col in ("pending REAL", "raw REAL", "cbase REAL", "flag TEXT", "verified_at REAL", "verified_price REAL"):
+            try: c.execute("ALTER TABLE components ADD COLUMN " + col)
+            except sqlite3.OperationalError: pass
         c.commit(); c.close()
 
 def settings():

@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from . import updater, db, catalogue, analysis, jobs, pricing
+from . import updater, db, catalogue, analysis, jobs, pricing, spots
 
 @asynccontextmanager
 async def lifespan(app):
@@ -31,7 +31,9 @@ def deals(view: str = "new"):
     for r in db.q(f"SELECT * FROM deals WHERE {where} ORDER BY first_seen DESC LIMIT 600"):
         a = analysis.analyse(json.loads(r["data"]), s, C); a["status"] = r["status"]; p = a["profit"]
         if view != "saved" and a["too_far"]: continue
-        if view == "new" and not p["meets_targets"]: continue
+        unc = a["uncertain_pct"] > s["max_unverified_pct"]
+        if view == "new" and (not p["meets_targets"] or unc): continue
+        if view == "unv" and (not p["meets_targets"] or not unc): continue
         if view == "near" and (p["meets_targets"] or p["profit"] <= 0.5 * s["min_profit"]): continue
         out.append(a)
     return sorted(out, key=lambda x: -x["profit"]["profit"])[:100]
@@ -43,7 +45,20 @@ def deal_status(id: str, status: str):
 
 @app.get("/api/components")
 def components(cat: str = "", q: str = ""):
-    return db.q("SELECT * FROM components WHERE (?='' OR cat=?) AND name LIKE ? ORDER BY cat, name LIMIT 300", (cat, cat, f"%{q}%"))
+    rc = db.settings()["spot_recheck_days"]
+    return [{**r, "conf": pricing.conf(r, rc)} for r in db.q("SELECT * FROM components WHERE (?='' OR cat=?) AND name LIKE ? ORDER BY cat, name LIMIT 300", (cat, cat, f"%{q}%"))]
+
+@app.get("/api/spots")
+def get_spots(): return spots.current(db.settings())
+
+@app.post("/api/components/{cid}/verify")
+def verify(cid: int, d: dict):
+    """Confirm the current price (no body price) or set the price you checked on eBay."""
+    p = d.get("price")
+    if p not in (None, ""): db.q("UPDATE components SET price=?, pending=NULL, source='verified by you', manual=0 WHERE id=?", (float(p), cid))
+    db.q("UPDATE components SET verified_at=?, verified_price=price WHERE id=?", (time.time(), cid))
+    pricing.ladder_check(db.settings()["spot_recheck_days"])
+    return db.q("SELECT * FROM components WHERE id=?", (cid,))[0]
 
 @app.put("/api/components/{cid}")
 def edit_component(cid: int, d: dict):

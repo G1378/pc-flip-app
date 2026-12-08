@@ -68,8 +68,30 @@ def test_api(tmp_path, monkeypatch):
 def test_price_hold_and_exclude(tmp_path, monkeypatch):
     from app import catalogue
     monkeypatch.setattr(db, "PATH", str(tmp_path / "h.db")); db.init(); catalogue.seed()
-    S = dict(db.DEFAULTS); get = lambda: db.q("SELECT * FROM components WHERE name='RTX 3070'")[0]
+    S = dict(db.DEFAULTS, ask_discount_pct=10); get = lambda: db.q("SELECT * FROM components WHERE name='RTX 3070'")[0]
     pricing.set_price(get(), [100] * 10, S); assert get()["price"] == 90
     pricing.set_price(get(), [200] * 10, S); assert get()["price"] == 90 and get()["pending"] == 180
     pricing.set_price(get(), [200] * 10, S, force=True); assert get()["price"] == 180 and get()["pending"] is None
     assert len(db.q("SELECT * FROM history")) == 3
+
+
+def test_strict_filter():
+    ok = pricing.strict_ok
+    assert ok("GPU", "MSI RTX 3060 12GB Gaming X Graphics Card")
+    assert not ok("GPU", "Gaming PC Ryzen 5 RTX 3060 16GB RAM SSD") and not ok("GPU", "RTX 3060 12GB empty box only")
+    assert not ok("GPU", "RTX 3060 sticker") and not ok("CPU", "Ryzen 5 5600 with RTX 3060 PC")
+    assert ok("CPU", "AMD Ryzen 5 5600 Processor AM4") and not ok("RAM", "16GB DDR4 SODIMM laptop memory")
+
+def test_ladder_and_spots(tmp_path, monkeypatch):
+    from app import catalogue, spots
+    monkeypatch.setattr(db, "PATH", str(tmp_path / "l.db")); db.init(); catalogue.seed()
+    db.q("UPDATE components SET price=200, cbase=60 WHERE name='RTX 3060 12GB'")
+    db.q("UPDATE components SET price=150, cbase=60 WHERE name='RTX 3060 Ti'")
+    db.q("UPDATE components SET price=300, cbase=60 WHERE name='RTX 3070'")
+    pricing.ladder_check()
+    assert "cheaper" in db.q("SELECT flag FROM components WHERE name='RTX 3060 Ti'")[0]["flag"]
+    out = spots.current(dict(db.DEFAULTS, spot_random=1))
+    assert {r["name"] for r in out} >= {"RTX 3060 12GB", "RTX 3060 Ti"} and out[0]["reason"].startswith("flagged")
+    cid = db.q("SELECT id FROM components WHERE name='RTX 3070'")[0]["id"]
+    db.q("UPDATE components SET verified_at=?, verified_price=300 WHERE id=?", (__import__("time").time(), cid))
+    assert pricing.conf(db.q("SELECT * FROM components WHERE id=?", (cid,))[0]) == 90

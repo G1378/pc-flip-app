@@ -2,7 +2,7 @@ import re
 from .extract import extract_listing
 from .catalogue import canon, RAM_T, SSD_T, HDD_T, PSU_T, VARIANTS, sz
 from .profit import calc, Settings
-from . import db, geo
+from . import db, geo, pricing
 
 def comps(): return {r["key"]: r for r in db.q("SELECT * FROM components")}
 def _floor(v, t): c = [x for x in t if x <= v]; return c[-1] if c else None
@@ -22,8 +22,9 @@ def analyse(d, s, C):
     hw = extract_listing(d); ev = hw["evidence"]; parts = []
     def add(label, found, key, generic=None, note="", e=None):
         row = C.get(canon(key)) if key else None
-        base = dict(label=label, evidence=e, n=0, assumed=False)
-        if found and row and row["price"] is not None: parts.append({**base, "name": row["name"], "value": row["price"], "source": row["source"] + note, "n": row["n"], "postage": row["postage"]})
+        base = dict(label=label, evidence=e, n=0, assumed=False, conf=None, flag=None, pending=False)
+        if found and row and row["price"] is not None: parts.append({**base, "name": row["name"], "value": row["price"], "source": row["source"] + note, "n": row["n"], "postage": row["postage"],
+                                                                      "conf": pricing.conf(row, s["spot_recheck_days"]), "flag": row.get("flag"), "pending": row.get("pending") is not None})
         elif found and row: parts.append({**base, "name": row["name"], "value": 0, "source": "not priced yet", "postage": row["postage"]})
         elif found: parts.append({**base, "name": found, "value": 0, "source": "not in catalogue", "postage": 4})
         elif generic is not None: parts.append({**base, "name": "not identified", "value": generic, "source": "assumed generic value", "postage": 4, "assumed": True})
@@ -58,8 +59,10 @@ def analyse(d, s, C):
     st = Settings(fee_rate=s["fee_pct"] / 100, fee_fixed=s["fee_fixed"], postage=sum(p["postage"] for p in parts), testing=s["testing"],
                   risk=s["risk_pct"] / 100, min_profit=s["min_profit"], min_roi=s["min_roi_pct"] / 100)
     good = sum(p["value"] for p in parts if not p["assumed"] and p["n"] >= s["min_listings"] and "ambiguous" not in p["source"] and "not stated" not in p["source"])
+    unc = sum(p["value"] for p in parts if p["assumed"] or "ambiguous" in p["source"] or "not stated" in p["source"]
+              or (p["conf"] is not None and (p["conf"] < s["spot_min_conf"] or p["flag"] or p["pending"])))
     dist = geo.distance_miles(s["postcode"], d.get("location") or "") if d.get("collection_only") and s["postcode"] else None
     return {**{k: d.get(k) for k in ("id", "title", "price", "shipping", "collection_only", "url", "image", "location", "created")},
-            "hardware": hw, "parts": parts, "profit": calc(purchase, gross, st), "confidence": round(good / gross, 2) if gross else 0,
+            "hardware": hw, "uncertain_pct": round(100 * unc / gross) if gross else 0, "parts": parts, "profit": calc(purchase, gross, st), "confidence": round(good / gross, 2) if gross else 0,
             "distance": dist, "too_far": dist is not None and s["max_distance"] > 0 and dist > s["max_distance"],
             "note": "Part values are asking-price estimates (less a discount), not verified sold prices."}

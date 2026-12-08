@@ -25,9 +25,11 @@ def search_cycle(client, s):
     for page in range(int(s["search_pages"])):
         items = client.search(s["search_query"], category="179", limit=50, offset=page * 50)
         for i in items:
+            if i["variation"]:
+                db.q("DELETE FROM deals WHERE id=? AND status='new'", (i["id"],)); continue
             if db.q("SELECT 1 FROM deals WHERE id=?", (i["id"],)): continue
-            try: i["text"] = client.text(i)
-            except Exception: i["text"] = i["title"]
+            try: i.update(client.text(i))
+            except Exception: i.update(aspects={}, desc="")
             db.q("INSERT INTO deals(id,data,first_seen) VALUES(?,?,?)", (i["id"], json.dumps(i), time.time())); new += 1
         if len(items) < 50: break
     state.update(last_search=time.time(), new_last=new); notify_new(s)

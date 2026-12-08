@@ -10,13 +10,17 @@ CPU = {"Ryzen 3": "1200,3100,3300X", "Ryzen 5": "1600,2600,3600,3600X,5500,5600,
  "Ryzen 7": "1700,2700X,3700X,5700X,5700G,5800X,5800X3D,7700,7700X,7800X3D,9700X,9800X3D", "Ryzen 9": "3900X,5900X,5950X,7900X,7950X",
  "i3": "8100,9100F,10100F,12100F", "i5": "8400,9400F,10400F,11400F,12400F,12600K,13400F,13600K,14400F,14600K",
  "i7": "8700,8700K,9700K,10700,10700K,11700K,12700K,13700K,14700K", "i9": "9900K,10900K,11900K,12900K,13900K,14900K"}
+VARIANTS = {"GTX 1060": [3, 6], "RTX 2060": [6, 12], "RTX 3050": [6, 8], "RTX 3060": [8, 12], "RTX 4060 Ti": [8, 16], "RX 570": [4, 8], "RX 580": [4, 8]}
 CHIPSETS = "A320 B350 X370 B450 X470 A520 B550 X570 A620 B650 X670 H81 B85 Z97 H110 B150 Z170 Z270 H310 B360 B365 Z370 Z390 H410 B460 Z490 H510 B560 Z590 H610 B660 Z690 B760 Z790".split()
 RAM_T, SSD_T, HDD_T, PSU_T = [4, 8, 16, 32, 64], [128, 256, 512, 1000, 2000], [500, 1000, 2000, 3000, 4000], [450, 500, 550, 600, 650, 750, 850, 1000]
 def sz(g): return f"{g // 1000}TB" if g >= 1000 else f"{g}GB"
 POSTAGE = dict(GPU=12, CPU=4, RAM=4, SSD=4, HDD=8, PSU=10, MOBO=10)
 
 def items():
-    for g in GPU: yield "GPU", g, g
+    for g in GPU:
+        for v in VARIANTS.get(g) or [None]:
+            n = f"{g} {v}GB" if v else g
+            yield "GPU", n, n
     for fam, ms in CPU.items():
         for m in ms.split(","): yield "CPU", f"{fam} {m}", f"{fam} {m}"
     for g in RAM_T:
@@ -27,6 +31,7 @@ def items():
     for c in CHIPSETS: yield "MOBO", f"{c} MOTHERBOARD", f"{c} motherboard"
 
 def seed():
+    for g in VARIANTS: db.q("DELETE FROM components WHERE cat='GPU' AND name=?", (g,))
     for cat, name, query in items():
         db.q("INSERT OR IGNORE INTO components(cat,name,key,query,interval_days,postage) VALUES(?,?,?,?,?,?)",
              (cat, name, canon(name), query, 7 if cat in ("GPU", "CPU") else 30, POSTAGE[cat]))

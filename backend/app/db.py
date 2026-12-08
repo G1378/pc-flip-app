@@ -4,6 +4,10 @@ _l = threading.Lock()
 SCHEMA = """CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS components(id INTEGER PRIMARY KEY, cat TEXT, name TEXT, key TEXT UNIQUE, query TEXT, price REAL,
   n INTEGER DEFAULT 0, source TEXT DEFAULT 'none', updated REAL DEFAULT 0, interval_days INTEGER, postage REAL, manual INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS evidence(cid INTEGER, item_id TEXT, title TEXT, price REAL, url TEXT);
+CREATE INDEX IF NOT EXISTS ev_c ON evidence(cid);
+CREATE TABLE IF NOT EXISTS history(cid INTEGER, ts REAL, price REAL, n INTEGER);
+CREATE TABLE IF NOT EXISTS excluded(item_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS deals(id TEXT PRIMARY KEY, data TEXT, first_seen REAL, status TEXT DEFAULT 'new', notified INTEGER DEFAULT 0);"""
 DEFAULTS = dict(min_profit=50, min_roi_pct=25, max_distance=50, postcode="", search_query="gaming pc", search_pages=2, search_minutes=10,
     fee_pct=0, fee_fixed=0, testing=10, risk_pct=0, ask_discount_pct=10, min_listings=5,
@@ -23,7 +27,10 @@ def q(sql, a=()):
 
 def init():
     with _l:
-        c = _conn(); c.executescript(SCHEMA); c.close()
+        c = _conn(); c.executescript(SCHEMA)
+        try: c.execute("ALTER TABLE components ADD COLUMN pending REAL")
+        except sqlite3.OperationalError: pass
+        c.commit(); c.close()
 
 def settings():
     s = dict(DEFAULTS)
@@ -38,3 +45,9 @@ def save_settings(d):
         except (TypeError, ValueError): continue
         q("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, json.dumps(v)))
     return settings()
+
+def many(sql, rows):
+    with _l:
+        c = _conn()
+        try: c.executemany(sql, rows); c.commit()
+        finally: c.close()

@@ -16,7 +16,7 @@ app = FastAPI(title="PC Flip", lifespan=lifespan)
 @app.get("/api/status")
 def status():
     t = db.q("SELECT COUNT(*) n, SUM(price IS NOT NULL) p FROM components")[0]
-    return {"components": t["n"], "priced": t["p"] or 0, "deals": db.q("SELECT COUNT(*) n FROM deals")[0]["n"], **jobs.state}
+    return {"components": t["n"], "priced": t["p"] or 0, "review": db.q("SELECT COUNT(*) n FROM components WHERE pending IS NOT NULL")[0]["n"], "deals": db.q("SELECT COUNT(*) n FROM deals")[0]["n"], **jobs.state}
 
 @app.get("/api/settings")
 def get_settings(): return db.settings()
@@ -47,11 +47,25 @@ def components(cat: str = "", q: str = ""):
 
 @app.put("/api/components/{cid}")
 def edit_component(cid: int, d: dict):
-    if d.get("auto"): db.q("UPDATE components SET manual=0, updated=0 WHERE id=?", (cid,))
+    if d.get("approve"): db.q("UPDATE components SET price=pending, pending=NULL, updated=? WHERE id=? AND pending IS NOT NULL", (time.time(), cid))
+    elif d.get("auto"): db.q("UPDATE components SET manual=0, updated=0 WHERE id=?", (cid,))
     elif d.get("price") not in (None, ""): db.q("UPDATE components SET price=?, manual=1, source='manual', updated=? WHERE id=?", (float(d["price"]), time.time(), cid))
     for k in ("interval_days", "postage"):
         if d.get(k) not in (None, ""): db.q(f"UPDATE components SET {k}=? WHERE id=?", (float(d[k]), cid))
     return db.q("SELECT * FROM components WHERE id=?", (cid,))[0]
+
+@app.get("/api/components/{cid}/evidence")
+def evidence(cid: int):
+    return {"listings": db.q("SELECT item_id,title,price,url FROM evidence WHERE cid=? ORDER BY price", (cid,)),
+            "history": db.q("SELECT ts,price,n FROM history WHERE cid=? ORDER BY ts DESC LIMIT 6", (cid,))}
+
+@app.post("/api/evidence/exclude")
+def exclude(cid: int, item_id: str):
+    """Mark a listing as wrong (different item, faulty, etc.). It is ignored from now on and the price is recalculated."""
+    db.q("INSERT OR IGNORE INTO excluded VALUES(?)", (item_id,)); db.q("DELETE FROM evidence WHERE cid=? AND item_id=?", (cid, item_id))
+    c = db.q("SELECT * FROM components WHERE id=?", (cid,))[0]
+    pricing.set_price(c, [r["price"] for r in db.q("SELECT price FROM evidence WHERE cid=?", (cid,))], db.settings(), force=True)
+    return evidence(cid)
 
 @app.post("/api/components/{cid}/refresh")
 def refresh_component(cid: int):

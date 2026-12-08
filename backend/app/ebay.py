@@ -1,5 +1,10 @@
-import os, time, base64, re, httpx
+import os, time, base64, re, html, httpx
 from urllib.parse import quote
+
+VAR_RE = re.compile(r"\b(?:choose|select|pick) (?:your |a |an |the )?(?:spec|specs|option|options|model|gpu|cpu|config\w*|build)|\b(?:various|multiple|different) (?:specs?|options|configs?|configurations|builds|models)\b|\bbuild your own\b|\bcustomi[sz]e\b|\bconfigurable\b", re.I)
+def is_variation(i):
+    """Multi-variation listings show only the cheapest option's price, so they are skipped."""
+    return bool(i.get("itemGroupHref") or i.get("itemGroupType")) or bool(VAR_RE.search(i.get("title", "")))
 
 class EbayClient:
     """Browse API client (client-credentials OAuth). Credentials come from env only."""
@@ -32,13 +37,13 @@ class EbayClient:
             if ship: sc = ship[0].get("shippingCost"); cost = float(sc["value"]) if sc else 0.0
             out.append({"id": i["itemId"], "title": i["title"], "price": float(i["price"]["value"]), "shipping": cost,
                 "collection_only": not ship, "url": i["itemWebUrl"], "image": i.get("image", {}).get("imageUrl"),
-                "location": i.get("itemLocation", {}).get("postalCode"), "created": i.get("itemCreationDate")})
+                "location": i.get("itemLocation", {}).get("postalCode"), "created": i.get("itemCreationDate"), "variation": is_variation(i)})
         return out
 
     def text(self, item):
-        """Title + item specifics + description, for hardware extraction."""
+        """Item specifics (as a dict) and the cleaned description, kept separate so extraction can trust specifics more."""
         r = httpx.get(f"{self.base}/buy/browse/v1/item/{quote(item['id'], safe='')}", headers=self._h(), timeout=30)
         r.raise_for_status(); j = r.json()
-        aspects = " ".join(f"{a['name']}: {a['value']}." for a in j.get("localizedAspects", []))
-        desc = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", j.get("description") or j.get("shortDescription") or ""))
-        return f"{item['title']}. {aspects} {desc}"[:5000]
+        raw = re.sub(r"<(script|style).*?</\1>", " ", j.get("description") or j.get("shortDescription") or "", flags=re.S | re.I)
+        desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()[:5000]
+        return {"aspects": {a["name"]: a["value"] for a in j.get("localizedAspects", [])}, "desc": desc}

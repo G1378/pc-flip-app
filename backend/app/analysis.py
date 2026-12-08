@@ -29,7 +29,7 @@ def analyse(d, s, C):
         elif found: parts.append({**base, "name": found, "value": 0, "source": "not in catalogue", "postage": 4})
         elif generic is not None: parts.append({**base, "name": "not identified", "value": generic, "source": "assumed generic value", "postage": 4, "assumed": True})
         else: parts.append({**base, "name": "not identified", "value": 0, "source": "not identified", "postage": 0})
-    def none(label, why): parts.append(dict(label=label, name="none", value=0, source=why, n=0, postage=0, assumed=False, evidence=None))
+    def none(label, why): parts.append(dict(label=label, name="none", value=0, source=why, n=0, postage=0, assumed=False, evidence=None, conf=None, flag=None, pending=False))
     if hw["gpu"]:
         nm = lambda c: gpu_name(c, hw["gpu_vram"] if c == hw["gpu"] else None, C)[0]
         g, note = pick(hw["gpu_all"], nm, C); name, n2 = gpu_name(g, hw["gpu_vram"] if g == hw["gpu"] else None, C)

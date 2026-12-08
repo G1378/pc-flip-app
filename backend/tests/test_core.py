@@ -95,3 +95,10 @@ def test_ladder_and_spots(tmp_path, monkeypatch):
     cid = db.q("SELECT id FROM components WHERE name='RTX 3070'")[0]["id"]
     db.q("UPDATE components SET verified_at=?, verified_price=300 WHERE id=?", (__import__("time").time(), cid))
     assert pricing.conf(db.q("SELECT * FROM components WHERE id=?", (cid,))[0]) == 90
+
+
+def test_analyse_listing_without_gpu_or_storage():
+    d = {"id": "9", "title": "Office PC i5 12400F no GPU no SSD no PSU", "price": 100, "desc": ""}
+    a = analysis.analyse(d, dict(db.DEFAULTS), {})
+    assert {p["source"] for p in a["parts"]} >= {"listing says no dedicated GPU", "listing says no storage", "listing says no PSU"}
+    assert all("conf" in p for p in a["parts"]) and "uncertain_pct" in a
